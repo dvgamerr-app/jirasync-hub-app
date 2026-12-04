@@ -50,16 +50,16 @@ pub struct ComposeDetection {
     pub unsupported: Vec<String>,
 }
 
-fn yaml_str(value: &serde_yaml_ng::Value) -> Option<String> {
+fn yaml_str(value: &yaml_serde::Value) -> Option<String> {
     match value {
-        serde_yaml_ng::Value::String(text) => Some(text.clone()),
-        serde_yaml_ng::Value::Number(number) => Some(number.to_string()),
-        serde_yaml_ng::Value::Bool(flag) => Some(flag.to_string()),
+        yaml_serde::Value::String(text) => Some(text.clone()),
+        yaml_serde::Value::Number(number) => Some(number.to_string()),
+        yaml_serde::Value::Bool(flag) => Some(flag.to_string()),
         _ => None,
     }
 }
 
-fn container_port(entry: &serde_yaml_ng::Value) -> Option<u16> {
+fn container_port(entry: &yaml_serde::Value) -> Option<u16> {
     if let Some(target) = entry.get("target") {
         return yaml_str(target)?.parse().ok();
     }
@@ -69,8 +69,8 @@ fn container_port(entry: &serde_yaml_ng::Value) -> Option<u16> {
 }
 
 pub fn parse_compose(text: &str) -> Result<ComposeDetection, String> {
-    let document: serde_yaml_ng::Value = serde_yaml_ng::from_str(text)
-        .map_err(|e| format!("compose file is not valid YAML: {e}"))?;
+    let document: yaml_serde::Value =
+        yaml_serde::from_str(text).map_err(|e| format!("compose file is not valid YAML: {e}"))?;
     let mut detection = ComposeDetection::default();
     let Some(services) = document.get("services").and_then(|s| s.as_mapping()) else {
         return Ok(detection);
@@ -97,7 +97,7 @@ pub fn parse_compose(text: &str) -> Result<ComposeDetection, String> {
             })
             .unwrap_or(0);
         let env = match service.get("environment") {
-            Some(serde_yaml_ng::Value::Mapping(map)) => map
+            Some(yaml_serde::Value::Mapping(map)) => map
                 .iter()
                 .filter_map(|(key, value)| {
                     Some(EnvVar {
@@ -106,7 +106,7 @@ pub fn parse_compose(text: &str) -> Result<ComposeDetection, String> {
                     })
                 })
                 .collect(),
-            Some(serde_yaml_ng::Value::Sequence(items)) => items
+            Some(yaml_serde::Value::Sequence(items)) => items
                 .iter()
                 .filter_map(yaml_str)
                 .filter_map(|item| {
@@ -125,9 +125,7 @@ pub fn parse_compose(text: &str) -> Result<ComposeDetection, String> {
             .filter(|var| !var.value.contains("${"))
             .collect();
         let healthcheck = match service.get("healthcheck").and_then(|h| h.get("test")) {
-            Some(serde_yaml_ng::Value::Sequence(items)) => {
-                items.iter().filter_map(yaml_str).collect()
-            }
+            Some(yaml_serde::Value::Sequence(items)) => items.iter().filter_map(yaml_str).collect(),
             Some(value) => yaml_str(value)
                 .map(|command| vec!["CMD-SHELL".to_string(), command])
                 .unwrap_or_default(),
