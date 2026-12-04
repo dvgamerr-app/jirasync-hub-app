@@ -44,3 +44,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 [target."cfg(target_os = \"macos\")".dependencies]
 keyring = { version = "3", features = ["apple-native"] }
 objc2-app-kit = { version = "0.3", features = ["NSColor", "NSWindow", "objc2-core-foundation"] }
+
+[patch.crates-io]
+# Keep the upstream VariantStrIter fix on the GTK 3 dependency line.
+glib = { path = "vendor/glib" }
