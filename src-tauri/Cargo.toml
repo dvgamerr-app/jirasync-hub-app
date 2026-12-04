@@ -48,3 +48,4 @@ objc2-app-kit = { version = "0.3", features = ["NSColor", "NSWindow", "objc2-cor
 [patch.crates-io]
 # Keep the upstream VariantStrIter fix on the GTK 3 dependency line.
 glib = { path = "vendor/glib" }
+tauri-plugin-opener = { path = "vendor/tauri-plugin-opener" }
