@@ -1,6 +1,6 @@
 {
   "productName": "JiraSync Hub",
-  "version": "1.2.2",
+  "version": "0.0.0",
   "identifier": "com.scg.wedo.jirasync-hub",
   "build": {
     "beforeDevCommand": "bun run dev",
