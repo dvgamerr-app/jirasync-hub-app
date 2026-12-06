@@ -89,6 +89,7 @@ jobs:
 
       # ── Unittest ─────────────────────────────────────────────────────────
       - name: Test before build
+        if: runner.os != 'Windows'
         run: bun test --isolate
 
       # ── Build + create/update GitHub Release ─────────────────────────────

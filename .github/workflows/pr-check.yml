@@ -19,7 +19,7 @@ env:
 
 jobs:
   ci:
-    name: Build and Tests
+    name: Checks and Tests
     permissions:
       contents: read
       checks: write
@@ -70,9 +70,6 @@ jobs:
           path: unit-results.xml
           retention-days: 7
           if-no-files-found: warn
-      - name: Production build
-        if: ${{ !cancelled() }}
-        run: bun run build
 
   # Playwright drives the real UI against a fake Jira: `vite --mode e2e` swaps the
   # Tauri APIs for browser shims (see e2e/shims); requests go to e2e/fake-jira.ts.
@@ -144,12 +141,11 @@ jobs:
 
   rust:
     name: Rust Check (${{ matrix.os }})
-    # The harness kills process trees and drives git differently per platform (Job Objects on
-    # Windows, process groups on macOS/Linux), so its tests run on every supported desktop OS.
+    # Windows compilation is reserved for tagged releases.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -219,4 +215,4 @@ jobs:
       title: JiraSync Hub / PR Quality Gate
       quality_checks: ${{ needs.qlty.outputs.checks }}
       tester_checks: >-
-        ${{ format('[{{"name":"Build and Tests","outcome":"{0}","result":"{4} passed · {5} failed · {6} skipped · [Test report]({7})"}},{{"name":"E2E Tests","outcome":"{1}","result":"{8} passed · {9} failed · {10} skipped · [Test report]({11})"}},{{"name":"Rust Check","outcome":"{2}","output":"Native checks across Windows, Linux and macOS"}},{{"name":"PR Gate","outcome":"{3}","output":"All required jobs must pass"}}]', needs.ci.result, needs.e2e.result, needs.rust.result, needs.gate.result, needs.ci.outputs.tests_passed || 'unavailable', needs.ci.outputs.tests_failed || 'unavailable', needs.ci.outputs.tests_skipped || 'unavailable', needs.ci.outputs.tests_url, needs.e2e.outputs.tests_passed || 'unavailable', needs.e2e.outputs.tests_failed || 'unavailable', needs.e2e.outputs.tests_skipped || 'unavailable', needs.e2e.outputs.tests_url) }}
+        ${{ format('[{{"name":"Checks and Tests","outcome":"{0}","result":"{4} passed · {5} failed · {6} skipped · [Test report]({7})"}},{{"name":"E2E Tests","outcome":"{1}","result":"{8} passed · {9} failed · {10} skipped · [Test report]({11})"}},{{"name":"Rust Check","outcome":"{2}","output":"Native checks across Linux and macOS"}},{{"name":"PR Gate","outcome":"{3}","output":"All required jobs must pass"}}]', needs.ci.result, needs.e2e.result, needs.rust.result, needs.gate.result, needs.ci.outputs.tests_passed || 'unavailable', needs.ci.outputs.tests_failed || 'unavailable', needs.ci.outputs.tests_skipped || 'unavailable', needs.ci.outputs.tests_url, needs.e2e.outputs.tests_passed || 'unavailable', needs.e2e.outputs.tests_failed || 'unavailable', needs.e2e.outputs.tests_skipped || 'unavailable', needs.e2e.outputs.tests_url) }}

@@ -2003,7 +2003,7 @@ dependencies = [
 
 [[package]]
 name = "jirasync-hub-app"
-version = "0.0.0"
+version = "1.2.2"
 dependencies = [
  "aes-gcm",
  "base64 0.23.1",
