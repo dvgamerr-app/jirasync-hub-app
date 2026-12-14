@@ -206,7 +206,7 @@ function createExportRows(tasks: Task[], workLogs: WorkLog[], projects: Project[
         taskId: task.id,
         note: task.note ?? "",
         refUrl: task.refUrl ?? "",
-        severity: task.severity ?? "NA",
+        severity: task.severity && task.severity !== "NA" ? task.severity : "",
         storyPoint: task.storyLevel?.toString() ?? "",
         timeSpentMinutes: log.timeSpentMinutes,
         pendingLogCount: isPending ? 1 : 0,

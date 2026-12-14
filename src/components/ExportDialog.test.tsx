@@ -184,6 +184,34 @@ describe("ExportDialog", () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  it.each([["NA" as const], [null]])(
+    "exports an empty Severity when severity is %s",
+    async (severity) => {
+      await act(async () => {
+        root.render(
+          <ExportDialog
+            open
+            onOpenChange={onOpenChange}
+            projects={[project]}
+            tasks={[{ ...task, severity }]}
+            workLogs={workLogs}
+          />,
+        );
+      });
+
+      const saveButton = Array.from(container.querySelectorAll("button")).find((button) =>
+        button.textContent?.includes("Save CSV"),
+      );
+      await act(async () => {
+        saveButton?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      });
+
+      const csv: string = writeTextFileMock.mock.calls[0][1];
+      expect(csv).toContain("Alice,Project Alpha,Mar,2026,Task,2,,120,");
+      expect(csv).not.toContain("NA");
+    },
+  );
+
   it("merges multiple worklogs for the same task in the same month into one export row", async () => {
     const multiLogTask: Task = {
       ...task,
