@@ -117,7 +117,12 @@ fn delete_secret(account: String) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-use tauri::TitleBarStyle;
+use std::{
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+#[cfg(target_os = "macos")]
+use tauri::{utils::config::BackgroundThrottlingPolicy, TitleBarStyle};
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
@@ -136,6 +141,73 @@ fn set_window_theme(window: tauri::WebviewWindow, is_dark: bool) {
     }
 }
 
+/// When the close button was used in fullscreen: hide the window once it has left fullscreen.
+#[cfg(target_os = "macos")]
+static HIDE_REQUESTED_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// macOS posts no notification when a fullscreen transition fails, so a request has to expire or
+/// the close button would stay dead. Well above the length of the animation.
+#[cfg(target_os = "macos")]
+const HIDE_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[cfg(target_os = "macos")]
+fn set_hide_request(request: Option<Instant>) {
+    *HIDE_REQUESTED_AT.lock().unwrap() = request;
+}
+
+#[cfg(target_os = "macos")]
+fn is_hide_requested() -> bool {
+    HIDE_REQUESTED_AT
+        .lock()
+        .unwrap()
+        .is_some_and(|requested_at| requested_at.elapsed() < HIDE_REQUEST_TIMEOUT)
+}
+
+/// Hiding a fullscreen window leaves its Space behind as a black screen, so it has to leave
+/// fullscreen first (https://github.com/tauri-apps/tauri/issues/10580).
+#[cfg(target_os = "macos")]
+fn hide_window_on_close(window: &tauri::Window) -> tauri::Result<()> {
+    if window.is_fullscreen()? {
+        window.set_fullscreen(false)?;
+        set_hide_request(Some(Instant::now()));
+        return Ok(());
+    }
+    // `is_fullscreen` is already false while the exit animation is still running.
+    if is_hide_requested() {
+        return Ok(());
+    }
+    window.hide()
+}
+
+/// Finishes `hide_window_on_close` when macOS reports the end of the fullscreen animation.
+#[cfg(target_os = "macos")]
+fn register_fullscreen_exit_observer(window: tauri::WebviewWindow) -> tauri::Result<()> {
+    use objc2_app_kit::{NSWindow, NSWindowDidExitFullScreenNotification};
+    use objc2_foundation::NSNotificationCenter;
+
+    let ns_window = window.ns_window()? as *const NSWindow;
+    let on_exit = block2::RcBlock::new(move |_| {
+        let hide_requested = is_hide_requested();
+        set_hide_request(None);
+        if hide_requested {
+            if let Err(error) = window.hide() {
+                eprintln!("Cannot hide the window: {error}");
+            }
+        }
+    });
+    // SAFETY: `ns_window` is the live main window, and AppKit posts this notification on the main
+    // thread. The notification center keeps the observer for the lifetime of the app.
+    unsafe {
+        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSWindowDidExitFullScreenNotification),
+            Some((*ns_window).as_ref()),
+            None,
+            &on_exit,
+        );
+    }
+    Ok(())
+}
+
 #[cfg(not(target_os = "macos"))]
 #[tauri::command]
 fn set_window_theme(_window: tauri::WebviewWindow, _is_dark: bool) {}
@@ -150,7 +222,20 @@ const MIN_WINDOW_HEIGHT: f64 = 600.0;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // macOS keeps an app running after its window is closed; Cmd+Q still quits.
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_window_event(|window, event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            match hide_window_on_close(window) {
+                Ok(()) => api.prevent_close(),
+                Err(error) => eprintln!("Cannot hide the window: {error}"),
+            }
+        }
+    });
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_http::init())
@@ -208,7 +293,9 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             let window_builder = window_builder
                 .hidden_title(true)
-                .title_bar_style(TitleBarStyle::Transparent);
+                .title_bar_style(TitleBarStyle::Transparent)
+                // Otherwise macOS suspends the background sync timer while the window is hidden.
+                .background_throttling(BackgroundThrottlingPolicy::Disabled);
 
             #[cfg(not(target_os = "macos"))]
             let window_builder = window_builder.decorations(false);
@@ -232,10 +319,24 @@ pub fn run() {
                     );
                     ns_window.setBackgroundColor(Some(&*bg_color));
                 }
+                register_fullscreen_exit_observer(window)?;
             }
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_handle, _event| {
+            // Clicking the Dock icon brings back the window hidden by the close button.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                use tauri::Manager;
+                set_hide_request(None);
+                if let Some(window) = _handle.get_webview_window("main") {
+                    if let Err(error) = window.show().and_then(|()| window.set_focus()) {
+                        eprintln!("Cannot reopen the window: {error}");
+                    }
+                }
+            }
+        });
 }
