@@ -117,6 +117,8 @@ fn delete_secret(account: String) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(target_os = "macos")]
 use tauri::{utils::config::BackgroundThrottlingPolicy, TitleBarStyle};
 
 #[cfg(target_os = "macos")]
@@ -134,6 +136,53 @@ fn set_window_theme(window: tauri::WebviewWindow, is_dark: bool) {
         };
         ns_window.setBackgroundColor(Some(&*bg_color));
     }
+}
+
+/// The close button was used in fullscreen: hide the window once it has left fullscreen.
+#[cfg(target_os = "macos")]
+static HIDE_AFTER_FULLSCREEN: AtomicBool = AtomicBool::new(false);
+
+/// Hiding a fullscreen window leaves its Space behind as a black screen, so it has to leave
+/// fullscreen first (https://github.com/tauri-apps/tauri/issues/10580).
+#[cfg(target_os = "macos")]
+fn hide_window_on_close(window: &tauri::Window) -> tauri::Result<()> {
+    if window.is_fullscreen()? {
+        window.set_fullscreen(false)?;
+        HIDE_AFTER_FULLSCREEN.store(true, Ordering::Relaxed);
+        return Ok(());
+    }
+    // `is_fullscreen` is already false while the exit animation is still running.
+    if HIDE_AFTER_FULLSCREEN.load(Ordering::Relaxed) {
+        return Ok(());
+    }
+    window.hide()
+}
+
+/// Finishes `hide_window_on_close` when macOS reports the end of the fullscreen animation.
+#[cfg(target_os = "macos")]
+fn hide_after_fullscreen_exit(window: tauri::WebviewWindow) -> tauri::Result<()> {
+    use objc2_app_kit::{NSWindow, NSWindowDidExitFullScreenNotification};
+    use objc2_foundation::NSNotificationCenter;
+
+    let ns_window = window.ns_window()? as *const NSWindow;
+    let on_exit = block2::RcBlock::new(move |_| {
+        if HIDE_AFTER_FULLSCREEN.swap(false, Ordering::Relaxed) {
+            if let Err(error) = window.hide() {
+                eprintln!("Cannot hide the window: {error}");
+            }
+        }
+    });
+    // SAFETY: `ns_window` is the live main window, and AppKit posts this notification on the main
+    // thread. The notification center keeps the observer for the lifetime of the app.
+    unsafe {
+        NSNotificationCenter::defaultCenter().addObserverForName_object_queue_usingBlock(
+            Some(NSWindowDidExitFullScreenNotification),
+            Some((*ns_window).as_ref()),
+            None,
+            &on_exit,
+        );
+    }
+    Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -156,7 +205,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.on_window_event(|window, event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-            match window.hide() {
+            match hide_window_on_close(window) {
                 Ok(()) => api.prevent_close(),
                 Err(error) => eprintln!("Cannot hide the window: {error}"),
             }
@@ -247,6 +296,7 @@ pub fn run() {
                     );
                     ns_window.setBackgroundColor(Some(&*bg_color));
                 }
+                hide_after_fullscreen_exit(window)?;
             }
 
             Ok(())
@@ -258,6 +308,7 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = _event {
                 use tauri::Manager;
+                HIDE_AFTER_FULLSCREEN.store(false, Ordering::Relaxed);
                 if let Some(window) = _handle.get_webview_window("main") {
                     if let Err(error) = window.show().and_then(|()| window.set_focus()) {
                         eprintln!("Cannot reopen the window: {error}");

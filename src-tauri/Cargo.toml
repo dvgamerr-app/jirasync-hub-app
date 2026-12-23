@@ -43,6 +43,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 
 [target."cfg(target_os = \"macos\")".dependencies]
 keyring = { version = "3", features = ["apple-native"] }
+block2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["block2", "NSNotification", "NSOperation", "NSString"] }
 objc2-app-kit = { version = "0.3", features = ["NSColor", "NSWindow", "objc2-core-foundation"] }
 
 [patch.crates-io]
