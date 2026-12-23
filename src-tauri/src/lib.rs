@@ -117,7 +117,7 @@ fn delete_secret(account: String) -> Result<(), String> {
 }
 
 #[cfg(target_os = "macos")]
-use tauri::TitleBarStyle;
+use tauri::{utils::config::BackgroundThrottlingPolicy, TitleBarStyle};
 
 #[cfg(target_os = "macos")]
 #[tauri::command]
@@ -150,7 +150,20 @@ const MIN_WINDOW_HEIGHT: f64 = 600.0;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    // macOS keeps an app running after its window is closed; Cmd+Q still quits.
+    #[cfg(target_os = "macos")]
+    let builder = builder.on_window_event(|window, event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            match window.hide() {
+                Ok(()) => api.prevent_close(),
+                Err(error) => eprintln!("Cannot hide the window: {error}"),
+            }
+        }
+    });
+
+    builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_http::init())
@@ -208,7 +221,9 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             let window_builder = window_builder
                 .hidden_title(true)
-                .title_bar_style(TitleBarStyle::Transparent);
+                .title_bar_style(TitleBarStyle::Transparent)
+                // Otherwise macOS suspends the background sync timer while the window is hidden.
+                .background_throttling(BackgroundThrottlingPolicy::Disabled);
 
             #[cfg(not(target_os = "macos"))]
             let window_builder = window_builder.decorations(false);
@@ -236,6 +251,18 @@ pub fn run() {
 
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_handle, _event| {
+            // Clicking the Dock icon brings back the window hidden by the close button.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                use tauri::Manager;
+                if let Some(window) = _handle.get_webview_window("main") {
+                    if let Err(error) = window.show().and_then(|()| window.set_focus()) {
+                        eprintln!("Cannot reopen the window: {error}");
+                    }
+                }
+            }
+        });
 }
